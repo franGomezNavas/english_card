@@ -173,83 +173,158 @@ function isCorrect(answer, expected) {
   const a = norm(answer);
   return !!a && expected.split(/[\/,;]/).some((opt) => norm(opt) === a);
 }
+const MODES = {
+  card: { name: "Tarjeta", pts: 5, hint: "Piensa la respuesta, gira la tarjeta y di con sinceridad si la sabías." },
+  options: { name: "4 opciones", pts: 10, hint: "Elige la traducción correcta entre 4. En difícil, las opciones se parecen más." },
+  letters: { name: "Ordenar letras", pts: 15, hint: "Toca las letras en orden para formar la palabra. En difícil hay letras trampa." },
+  write: { name: "Escribir", pts: 20, hint: "Escribe la traducción. No importan los acentos ni el «to» de los verbos." },
+};
+const DIFF = { easy: { name: "Fácil", time: 0, mult: 1 }, medium: { name: "Media", time: 20, mult: 1.5 }, hard: { name: "Difícil", time: 10, mult: 2 } };
+let gMode = localStorage.getItem("vocab-mode") || "card";
+function setMode(m) {
+  gMode = m; localStorage.setItem("vocab-mode", m);
+  document.querySelectorAll("#g-mode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
+  $("#g-hint").textContent = MODES[m].hint;
+}
+$("#g-mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
+setMode(gMode);
 
-const g = { qs: [], i: 0, score: 0, hits: 0, timer: null, diff: "easy", cat: "", locked: false };
+const g = { qs: [], i: 0, score: 0, hits: 0, timer: null, diff: "easy", cat: "", locked: false, built: [] };
+const firstOpt = (s) => s.split(/[\/,;]/)[0].trim();
+const show = (id, on) => $(id).classList.toggle("hidden", !on);
+
 $("#g-start").addEventListener("click", () => {
-  const cat = $("#g-cat").value, pool = wordsFor(cat);
-  const diff = $("#g-diff").value;
-  if (pool.length < (diff === "easy" ? 4 : 1)) return toast(diff === "easy" ? "Necesitas al menos 4 palabras" : "No hay palabras");
-  // En difícil prioriza palabras de nivel alto y las más falladas
+  const cat = $("#g-cat").value, pool = wordsFor(cat), diff = $("#g-diff").value;
+  if (pool.length < (gMode === "options" ? 4 : 1)) return toast(gMode === "options" ? "Necesitas al menos 4 palabras en la categoría" : "No hay palabras");
   let sorted = shuffle(pool);
   if (diff === "hard") sorted.sort((a, b) => (b.level + b.stats.ko - b.stats.ok * 0.5) - (a.level + a.stats.ko - a.stats.ok * 0.5));
-  const n = Number($("#g-num").value) || pool.length;
-  const dirSel = $("#g-dir").value;
+  const n = Number($("#g-num").value) || pool.length, dirSel = $("#g-dir").value;
   g.qs = shuffle(sorted.slice(0, n)).map((w) => ({ w, dir: dirSel === "mix" ? (Math.random() < 0.5 ? "en" : "es") : dirSel }));
-  Object.assign(g, { i: 0, score: 0, hits: 0, diff, cat, pool });
-  $("#game-setup").classList.add("hidden"); $("#game-result").classList.add("hidden"); $("#game-area").classList.remove("hidden");
-  nextQ();
+  Object.assign(g, { i: 0, score: 0, hits: 0, diff, cat, pool, mode: gMode });
+  show("#game-setup", false); show("#game-result", false); show("#game-area", true); show("#g-best-panel", false);
+  scrollTo(0, 0); nextQ();
+});
+$("#g-quit").addEventListener("click", () => {
+  if (!confirm("¿Salir de la partida?")) return;
+  clearInterval(g.timer); show("#game-area", false); show("#game-setup", true); show("#g-best-panel", true);
 });
 
 function nextQ() {
   clearInterval(g.timer); g.locked = false;
   if (g.i >= g.qs.length) return endGame();
   const { w, dir } = g.qs[g.i];
-  const answer = dir === "en" ? w.es : w.en;
-  $("#g-progress").textContent = `Pregunta ${g.i + 1}/${g.qs.length}`;
+  const q = dir === "en" ? w.en : w.es, answer = dir === "en" ? w.es : w.en;
+  $("#g-progress").textContent = `${g.i + 1}/${g.qs.length}`;
   $("#g-score").textContent = `⭐ ${g.score}`;
-  $("#g-question").textContent = dir === "en" ? w.en : w.es;
-  $("#g-feedback").textContent = "";
-  if (g.diff === "easy") {
-    $("#g-type").classList.add("hidden");
-    const others = shuffle(g.pool.filter((x) => x.id !== w.id)).slice(0, 3).map((x) => (dir === "en" ? x.es : x.en));
+  $("#g-bar").style.width = `${(g.i / g.qs.length) * 100}%`;
+  $("#g-feedback").textContent = ""; $("#g-timer").textContent = "";
+  $("#g-question").textContent = q;
+  show("#g-question", g.mode !== "card");
+  show("#g-card-mode", g.mode === "card"); show("#g-letters-mode", g.mode === "letters"); show("#g-type", g.mode === "write");
+  $("#g-options").innerHTML = "";
+
+  if (g.mode === "card") {
+    const card = $("#g-card"); card.classList.remove("flipped"); show("#g-card-btns", false);
+    $("#g-card-front").textContent = q;
+    setTimeout(() => { $("#g-card-back").textContent = answer; $("#g-card-example").textContent = w.example || ""; }, 250);
+  } else if (g.mode === "options") {
+    let cands = g.pool.filter((x) => x.id !== w.id);
+    if (g.diff === "hard") { // distractores parecidos: misma categoría y longitud similar
+      const len = answer.length;
+      cands = shuffle(cands).sort((a, b) => (a.categoryId !== w.categoryId) - (b.categoryId !== w.categoryId) ||
+        Math.abs((dir === "en" ? a.es : a.en).length - len) - Math.abs((dir === "en" ? b.es : b.en).length - len));
+    } else cands = shuffle(cands);
+    const others = cands.slice(0, 3).map((x) => (dir === "en" ? x.es : x.en));
     $("#g-options").innerHTML = shuffle([answer, ...others]).map((o) => `<button>${esc(o)}</button>`).join("");
+  } else if (g.mode === "letters") {
+    g.target = firstOpt(answer);
+    const letters = [...g.target.replace(/\s/g, "")];
+    if (g.diff === "hard") { const abc = "abcdefghilmnoprstu"; for (let k = 0; k < 3; k++) letters.push(abc[Math.floor(Math.random() * abc.length)]); }
+    let tiles = shuffle(letters);
+    if (tiles.join("") === letters.join("") && tiles.length > 1) tiles = tiles.reverse();
+    g.tiles = tiles.map((ch, id) => ({ ch, id, used: false })); g.built = [];
+    renderLetters();
   } else {
-    $("#g-options").innerHTML = "";
-    $("#g-type").classList.remove("hidden");
-    $("#g-answer").value = ""; $("#g-answer").focus();
+    $("#g-answer").value = ""; setTimeout(() => $("#g-answer").focus(), 50);
   }
-  $("#g-timer").textContent = "";
-  if (g.diff === "hard") {
-    let t = 10; $("#g-timer").textContent = `⏱ ${t}`;
-    g.timer = setInterval(() => { t--; $("#g-timer").textContent = `⏱ ${t}`; if (t <= 0) answerQ(""); }, 1000);
+
+  const t0 = DIFF[g.diff].time;
+  if (t0 && g.mode !== "card") {
+    let t = t0; $("#g-timer").textContent = `⏱ ${t}`;
+    g.timer = setInterval(() => { t--; $("#g-timer").textContent = `⏱ ${t}`; if (t <= 0) answerQ(null); }, 1000);
   }
   g.start = Date.now();
 }
+
+// --- Ordenar letras ---
+function renderLetters() {
+  // Muestra huecos respetando los espacios de la respuesta
+  let k = 0;
+  $("#g-built").innerHTML = [...g.target].map((c) => {
+    if (/\s/.test(c)) return `<span class="gap"></span>`;
+    const t = g.built[k++]; return `<span class="slot ${t ? "filled" : ""}">${t ? esc(t.ch) : ""}</span>`;
+  }).join("");
+  $("#g-tiles").innerHTML = g.tiles.map((t) => `<button class="tile" data-id="${t.id}" ${t.used ? "disabled" : ""}>${esc(t.ch)}</button>`).join("");
+}
+$("#g-tiles").addEventListener("click", (e) => {
+  const b = e.target.closest(".tile"); if (!b || g.locked) return;
+  const t = g.tiles[b.dataset.id]; t.used = true; g.built.push(t); renderLetters();
+  const need = g.target.replace(/\s/g, "").length;
+  if (g.built.length === need) {
+    const word = g.built.map((x) => x.ch).join("");
+    answerQ(word.toLowerCase() === g.target.replace(/\s/g, "").toLowerCase() ? g.target : word);
+  }
+});
+$("#g-undo").addEventListener("click", () => { if (g.locked) return; const t = g.built.pop(); if (t) { t.used = false; renderLetters(); } });
+$("#g-clear").addEventListener("click", () => { if (g.locked) return; g.built.forEach((t) => (t.used = false)); g.built = []; renderLetters(); });
+
+// --- Tarjeta ---
+$("#g-card").addEventListener("click", () => {
+  if (g.locked) return;
+  $("#g-card").classList.add("flipped"); show("#g-card-btns", true);
+});
+$("#g-card-ok").addEventListener("click", () => answerQ(true));
+$("#g-card-ko").addEventListener("click", () => answerQ(false));
 
 function answerQ(given, btn) {
   if (g.locked) return; g.locked = true; clearInterval(g.timer);
   const { w, dir } = g.qs[g.i];
   const expected = dir === "en" ? w.es : w.en;
-  const ok = isCorrect(given, expected);
+  const ok = typeof given === "boolean" ? given : given !== null && isCorrect(given, expected);
   w.stats[ok ? "ok" : "ko"]++; save();
   if (ok) {
     g.hits++;
-    const base = { easy: 10, medium: 20, hard: 30 }[g.diff];
-    const bonus = g.diff === "hard" ? Math.max(0, 10 - Math.floor((Date.now() - g.start) / 1000)) : 0;
-    g.score += base + bonus;
+    const t0 = DIFF[g.diff].time;
+    const bonus = t0 && g.mode !== "card" ? Math.max(0, t0 - Math.floor((Date.now() - g.start) / 1000)) : 0;
+    g.score += Math.round(MODES[g.mode].pts * DIFF[g.diff].mult) + bonus;
   }
-  $("#g-feedback").innerHTML = ok ? "✅ ¡Correcto!" : `❌ Era: <b>${esc(expected)}</b>`;
-  $("#g-feedback").style.color = ok ? "var(--good)" : "var(--bad)";
+  if (navigator.vibrate) navigator.vibrate(ok ? 30 : [60, 40, 60]);
+  if (g.mode !== "card") {
+    $("#g-feedback").innerHTML = ok ? "✅ ¡Correcto!" : `${given === null ? "⏰ ¡Tiempo! " : "❌ "}Era: <b>${esc(expected)}</b>`;
+    $("#g-feedback").style.color = ok ? "var(--good)" : "var(--bad)";
+  }
   document.querySelectorAll("#g-options button").forEach((b) => {
-    if (isCorrect(b.textContent, expected)) b.classList.add("correct");
-    else if (b === btn) b.classList.add("wrong");
+    if (b.textContent === expected) b.classList.add("correct"); else if (b === btn) b.classList.add("wrong");
   });
+  if (g.mode === "letters") $("#g-built").classList.add(ok ? "ok" : "ko");
   $("#g-score").textContent = `⭐ ${g.score}`;
-  g.i++; setTimeout(nextQ, ok ? 900 : 1800);
+  g.i++;
+  setTimeout(() => { $("#g-built").classList.remove("ok", "ko"); nextQ(); }, g.mode === "card" ? 300 : ok ? 900 : 2000);
 }
 
-$("#g-options").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") answerQ(e.target.textContent, e.target); });
+$("#g-options").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) answerQ(b.textContent, b); });
 $("#g-type").addEventListener("submit", (e) => { e.preventDefault(); answerQ($("#g-answer").value); });
 
 function endGame() {
   $("#game-area").classList.add("hidden");
   const pct = Math.round((g.hits / g.qs.length) * 100);
-  const diffName = { easy: "Fácil", medium: "Media", hard: "Difícil" }[g.diff];
+  const diffName = `${MODES[g.mode].name} · ${DIFF[g.diff].name}`;
   db.scores.push({ date: new Date().toISOString(), score: g.score, pct, n: g.qs.length, diff: diffName, cat: g.cat === "__all" ? "Aleatorio" : catName(g.cat) });
   db.scores = db.scores.sort((a, b) => b.score - a.score).slice(0, 10); save();
   const msg = pct === 100 ? "🏆 ¡Perfecto!" : pct >= 80 ? "🎉 ¡Muy bien!" : pct >= 50 ? "👍 Vas bien" : "💪 ¡A seguir practicando!";
   $("#game-result").innerHTML = `<p class="big">${pct}%</p><h2>${msg}</h2><p>${g.hits}/${g.qs.length} aciertos · ⭐ ${g.score} puntos</p>
     <button id="g-again">Jugar otra vez</button>`;
+  $("#g-bar").style.width = "100%"; show("#g-best-panel", true); scrollTo(0, 0);
   $("#game-result").classList.remove("hidden");
   $("#g-again").onclick = () => { $("#game-result").classList.add("hidden"); $("#game-setup").classList.remove("hidden"); };
   renderBest();
@@ -370,3 +445,6 @@ $("#reset").addEventListener("click", () => {
 });
 
 renderAll();
+
+// ===== Modo app (offline) =====
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");

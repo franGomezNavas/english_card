@@ -2,25 +2,31 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Vocabulario de Inglés</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#7c3aed" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="English Cards" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>English Cards</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header>
-    <h1>📚 Vocabulario</h1>
+    <h1>📚 English Cards</h1>
     <nav>
-      <button data-view="vocab" class="active">Vocabulario</button>
-      <button data-view="cards">Tarjetas</button>
-      <button data-view="game">Juego</button>
-      <button data-view="ai">IA</button>
-      <button data-view="settings">Ajustes</button>
+      <button data-view="game" class="active"><i>🎮</i>Jugar</button>
+      <button data-view="cards"><i>🃏</i>Repasar</button>
+      <button data-view="vocab"><i>📚</i>Palabras</button>
+      <button data-view="ai"><i>✨</i>IA</button>
+      <button data-view="settings"><i>⚙️</i>Ajustes</button>
     </nav>
   </header>
 
   <main>
     <!-- VOCABULARIO -->
-    <section id="view-vocab" class="view active">
+    <section id="view-vocab" class="view">
       <div class="panel">
         <h2>Categorías</h2>
         <form id="cat-form" class="row">
@@ -91,46 +97,78 @@
     </section>
 
     <!-- JUEGO -->
-    <section id="view-game" class="view">
-      <div class="panel grid" id="game-setup">
-        <label>Categoría <select id="g-cat"></select></label>
-        <label>Dirección
-          <select id="g-dir">
-            <option value="en">Inglés → Español</option>
-            <option value="es">Español → Inglés</option>
-            <option value="mix">Mezcla</option>
-          </select>
-        </label>
-        <label>Dificultad
-          <select id="g-diff">
-            <option value="easy">Fácil (4 opciones)</option>
-            <option value="medium">Media (escribir)</option>
-            <option value="hard">Difícil (escribir + 10 s)</option>
-          </select>
-        </label>
-        <label>Preguntas
-          <select id="g-num">
-            <option>5</option><option selected>10</option><option>20</option><option>30</option><option value="0">Todas</option>
-          </select>
-        </label>
-        <button id="g-start" class="span2">¡Jugar!</button>
+    <section id="view-game" class="view active">
+      <div class="panel" id="game-setup">
+        <h2>Tipo de juego</h2>
+        <div class="modes" id="g-mode">
+          <button type="button" data-mode="card" class="active">🃏<b>Tarjeta</b><small>Gira y comprueba</small></button>
+          <button type="button" data-mode="options">🔘<b>4 opciones</b><small>Elige la correcta</small></button>
+          <button type="button" data-mode="letters">🔤<b>Ordenar letras</b><small>Monta la palabra</small></button>
+          <button type="button" data-mode="write">⌨️<b>Escribir</b><small>Teclea la respuesta</small></button>
+        </div>
+        <div class="grid">
+          <label>Categoría <select id="g-cat"></select></label>
+          <label>Dirección
+            <select id="g-dir">
+              <option value="en">Inglés → Español</option>
+              <option value="es">Español → Inglés</option>
+              <option value="mix">Mezcla</option>
+            </select>
+          </label>
+          <label>Dificultad
+            <select id="g-diff">
+              <option value="easy">Fácil (sin tiempo)</option>
+              <option value="medium">Media (20 s)</option>
+              <option value="hard">Difícil (10 s)</option>
+            </select>
+          </label>
+          <label>Preguntas
+            <select id="g-num">
+              <option>5</option><option selected>10</option><option>20</option><option>30</option><option value="0">Todas</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted" id="g-hint"></p>
+        <button id="g-start" class="wide">¡Jugar!</button>
       </div>
       <div id="game-area" class="panel hidden">
         <div class="row spread">
+          <button id="g-quit" class="secondary small">✕</button>
           <span id="g-progress"></span>
           <span id="g-timer"></span>
           <span id="g-score"></span>
         </div>
+        <div class="bar"><div id="g-bar"></div></div>
         <h2 class="center question" id="g-question"></h2>
+        <div id="g-card-mode" class="hidden">
+          <div class="card-wrap">
+            <div class="card" id="g-card">
+              <div class="face front"><span id="g-card-front"></span><small>Toca para girar</small></div>
+              <div class="face back"><span id="g-card-back"></span><small id="g-card-example"></small></div>
+            </div>
+          </div>
+          <div class="row center hidden" id="g-card-btns">
+            <button id="g-card-ko" class="bad big-btn">✗ No la sabía</button>
+            <button id="g-card-ok" class="good big-btn">✓ La sabía</button>
+          </div>
+        </div>
         <div id="g-options" class="options"></div>
+        <div id="g-letters-mode" class="hidden">
+          <div id="g-built" class="built"></div>
+          <div id="g-tiles" class="tiles"></div>
+          <div class="row center">
+            <button id="g-undo" class="secondary">⌫ Borrar</button>
+            <button id="g-clear" class="secondary">Reiniciar</button>
+          </div>
+        </div>
         <form id="g-type" class="row hidden">
-          <input id="g-answer" autocomplete="off" placeholder="Tu respuesta" />
-          <button>Comprobar</button>
+          <input id="g-answer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Tu respuesta" />
+          <button>OK</button>
         </form>
         <p id="g-feedback" class="center"></p>
       </div>
       <div id="game-result" class="panel hidden center"></div>
-      <div class="panel">
+      <div class="panel" id="g-best-panel">
         <h3>Mejores puntuaciones</h3>
         <ul id="g-best"></ul>
       </div>
