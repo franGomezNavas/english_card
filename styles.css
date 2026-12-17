@@ -118,3 +118,14 @@ table { display: block; overflow-x: auto; }
 #game-setup .grid { grid-template-columns: 1fr 1fr; }
 #game-setup .grid label { min-width: 0; }
 header h1 { font-size: 1.1rem; }
+
+/* Resumen de falladas */
+.missed { text-align: left; margin: 16px 0; }
+.missed h3 { margin: 0 0 8px; }
+.missed ul { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.missed li { background: var(--bg, #f4f1fb); border-left: 4px solid var(--bad, #e5484d); border-radius: 10px; padding: 10px 12px; }
+.m-pair { font-size: 1.05rem; }
+.m-pair span { color: var(--muted); margin: 0 4px; }
+.m-given { font-size: .9rem; color: var(--bad, #e5484d); margin-top: 2px; }
+.m-ex { font-size: .9rem; color: var(--muted); font-style: italic; margin-top: 2px; }
+#game-result button { width: 100%; margin-top: 8px; }

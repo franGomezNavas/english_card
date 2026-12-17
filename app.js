@@ -200,10 +200,14 @@ $("#g-start").addEventListener("click", () => {
   if (diff === "hard") sorted.sort((a, b) => (b.level + b.stats.ko - b.stats.ok * 0.5) - (a.level + a.stats.ko - a.stats.ok * 0.5));
   const n = Number($("#g-num").value) || pool.length, dirSel = $("#g-dir").value;
   g.qs = shuffle(sorted.slice(0, n)).map((w) => ({ w, dir: dirSel === "mix" ? (Math.random() < 0.5 ? "en" : "es") : dirSel }));
-  Object.assign(g, { i: 0, score: 0, hits: 0, diff, cat, pool, mode: gMode });
+  Object.assign(g, { diff, cat, pool, mode: gMode });
+  startRound();
+});
+function startRound() {
+  Object.assign(g, { i: 0, score: 0, hits: 0, missed: [] });
   show("#game-setup", false); show("#game-result", false); show("#game-area", true); show("#g-best-panel", false);
   scrollTo(0, 0); nextQ();
-});
+}
 $("#g-quit").addEventListener("click", () => {
   if (!confirm("¿Salir de la partida?")) return;
   clearInterval(g.timer); show("#game-area", false); show("#game-setup", true); show("#g-best-panel", true);
@@ -292,6 +296,7 @@ function answerQ(given, btn) {
   const expected = dir === "en" ? w.es : w.en;
   const ok = typeof given === "boolean" ? given : given !== null && isCorrect(given, expected);
   w.stats[ok ? "ok" : "ko"]++; save();
+  if (!ok) g.missed.push({ w, dir, given: typeof given === "string" ? given : given === null ? "⏰ sin responder" : "" });
   if (ok) {
     g.hits++;
     const t0 = DIFF[g.diff].time;
@@ -322,11 +327,29 @@ function endGame() {
   db.scores.push({ date: new Date().toISOString(), score: g.score, pct, n: g.qs.length, diff: diffName, cat: g.cat === "__all" ? "Aleatorio" : catName(g.cat) });
   db.scores = db.scores.sort((a, b) => b.score - a.score).slice(0, 10); save();
   const msg = pct === 100 ? "🏆 ¡Perfecto!" : pct >= 80 ? "🎉 ¡Muy bien!" : pct >= 50 ? "👍 Vas bien" : "💪 ¡A seguir practicando!";
+  const missed = g.missed;
+  const review = missed.length ? `<div class="missed">
+      <h3>📝 Para repasar (${missed.length})</h3>
+      <ul>${missed.map(({ w, dir, given }) => `<li>
+        <div class="m-pair"><b>${esc(w.en)}</b> <span>→</span> <b>${esc(w.es)}</b></div>
+        ${given ? `<div class="m-given">Tu respuesta: ${esc(given)}</div>` : ""}
+        ${w.example ? `<div class="m-ex">“${esc(w.example)}”</div>` : ""}
+      </li>`).join("")}</ul>
+      <button id="g-retry">🔁 Repetir solo las falladas</button>
+      <button id="g-retry-card" class="secondary">🃏 Repasarlas con tarjetas</button>
+    </div>` : "";
   $("#game-result").innerHTML = `<p class="big">${pct}%</p><h2>${msg}</h2><p>${g.hits}/${g.qs.length} aciertos · ⭐ ${g.score} puntos</p>
-    <button id="g-again">Jugar otra vez</button>`;
+    ${review}
+    <button id="g-again" class="${missed.length ? "secondary" : ""}">Jugar otra vez</button>`;
   $("#g-bar").style.width = "100%"; show("#g-best-panel", true); scrollTo(0, 0);
   $("#game-result").classList.remove("hidden");
   $("#g-again").onclick = () => { $("#game-result").classList.add("hidden"); $("#game-setup").classList.remove("hidden"); };
+  const retry = (mode) => {
+    g.qs = shuffle(missed.map(({ w, dir }) => ({ w, dir })));
+    if (mode) g.mode = mode;
+    startRound();
+  };
+  if (missed.length) { $("#g-retry").onclick = () => retry(); $("#g-retry-card").onclick = () => retry("card"); }
   renderBest();
 }
 function renderBest() {
@@ -422,29 +445,69 @@ function showPreview(items) {
   if (!pending.length) { $("#ai-preview").innerHTML = ""; return toast("No se encontraron palabras válidas"); }
   $("#ai-preview").innerHTML = `<table><tbody>${pending.map((w, i) =>
     `<tr><td><input type="checkbox" checked data-i="${i}"></td><td>${esc(w.en)}</td><td>${esc(w.es)}</td><td class="muted">${esc(w.example)}</td></tr>`).join("")}</tbody></table>
-    <button id="ai-save">Guardar seleccionadas en "${esc(catName($("#ai-cat").value))}"</button>`;
+    <button id="ai-save">💾 Guardar seleccionadas en "${esc(catName($("#ai-cat").value))}"</button>`;
+  $("#ai-status").textContent = `✅ ${pending.length} palabras listas. Revisa y pulsa «Guardar» para añadirlas.`;
+  $("#ai-save").scrollIntoView({ behavior: "smooth", block: "center" });
   $("#ai-save").onclick = () => {
     const cat = $("#ai-cat").value; let n = 0;
     document.querySelectorAll("#ai-preview input[type=checkbox]").forEach((cb) => {
       if (cb.checked && addWord({ ...pending[cb.dataset.i], categoryId: cat })) n++;
     });
-    save(); renderAll(); $("#ai-preview").innerHTML = ""; toast(`${n} palabras guardadas`);
+    save(); renderAll(); $("#ai-preview").innerHTML = "";
+    const skipped = pending.length - n;
+    $("#ai-status").textContent = `✅ ${n} palabras guardadas${skipped ? ` (${skipped} ya existían o no marcadas)` : ""}.`;
+    toast(`${n} palabras guardadas`);
   };
 }
 
-// Saca la lista de palabras de la respuesta, venga como objeto {words}, array o texto con JSON dentro
+// Saca la lista de palabras de lo que devuelva la IA o pegue el usuario.
+// Acepta array, {words:[...]}, objetos sueltos, comillas tipográficas, comas finales,
+// claves en inglés/español y, si no hay JSON, líneas "inglés ; español" o "inglés - español".
+const KEY_ALIASES = {
+  en: ["en", "english", "ingles", "inglés", "word", "term", "palabra"],
+  es: ["es", "spanish", "espanol", "español", "translation", "traduccion", "traducción", "meaning", "significado"],
+  level: ["level", "nivel", "difficulty", "dificultad"],
+  example: ["example", "ejemplo", "sentence", "frase"],
+};
+function normWord(o) {
+  if (!o || typeof o !== "object") return null;
+  const low = Object.fromEntries(Object.entries(o).map(([k, v]) => [k.toLowerCase().trim(), v]));
+  const pick = (f) => { for (const k of KEY_ALIASES[f]) if (low[k] != null && low[k] !== "") return low[k]; };
+  const w = { en: pick("en"), es: pick("es"), level: Number(pick("level")) || 2, example: pick("example") || "" };
+  if (Array.isArray(w.es)) w.es = w.es.join(" / ");
+  return w.en && w.es ? { ...w, en: String(w.en).trim(), es: String(w.es).trim(), example: String(w.example) } : null;
+}
+function tryJSON(t) {
+  const fixed = t.replace(/,\s*([\]}])/g, "$1"); // comas finales
+  try { return JSON.parse(fixed); } catch { return undefined; }
+}
 function parseWords(text) {
-  const clean = text.replace(/```(?:json)?/g, "").trim();
-  let data;
-  try { data = JSON.parse(clean); }
-  catch {
-    const m = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-    if (!m) throw new Error("La respuesta no traía JSON");
-    data = JSON.parse(m[0]);
+  const clean = String(text)
+    .replace(/[\u201C\u201D\u201E\u201F\u2033\u00AB\u00BB]/g, '"') // “ ” „ « »
+    .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'")              // ‘ ’
+    .replace(/\u00A0/g, " ")
+    .replace(/```[a-z]*/gi, "").trim();
+  let data = tryJSON(clean);
+  if (data === undefined) { // buscar el array o el objeto dentro del texto
+    const a = clean.indexOf("["), b = clean.lastIndexOf("]");
+    for (let i = a; data === undefined && i !== -1 && i < b; i = clean.indexOf("[", i + 1)) data = tryJSON(clean.slice(i, b + 1));
+    if (data === undefined) { const c = clean.indexOf("{"), d = clean.lastIndexOf("}"); if (c !== -1 && d > c) data = tryJSON(clean.slice(c, d + 1)); }
   }
-  const list = Array.isArray(data) ? data : data.words || Object.values(data).find(Array.isArray);
-  if (!Array.isArray(list)) throw new Error("No encontré la lista de palabras en la respuesta");
-  return list;
+  if (data === undefined) { // objetos sueltos, uno detrás de otro
+    const objs = (clean.match(/\{[^{}]*\}/g) || []).map(tryJSON).filter(Boolean);
+    if (objs.length) data = objs;
+  }
+  let list;
+  if (data !== undefined) {
+    list = Array.isArray(data) ? data : data.words || data.vocabulary || data.vocabulario || Object.values(data).find(Array.isArray) || [data];
+  } else { // texto plano: "inglés ; español" o "inglés - español" por línea
+    list = clean.split(/\n+/).map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, ""))
+      .map((l) => l.split(/\s*(?:;|\t| - | – | — |=|:)\s*/))
+      .filter((p) => p.length >= 2 && p[0] && p[1]).map(([en, es, example]) => ({ en, es, example: example || "" }));
+  }
+  const words = list.map(normWord).filter(Boolean);
+  if (!words.length) throw new Error("No encontré palabras. Pega la respuesta tal cual o usa líneas «inglés ; español».");
+  return words;
 }
 
 async function apiError(res) {
@@ -528,12 +591,14 @@ $("#ai-gen").addEventListener("click", async () => {
 
 $("#ai-copy").addEventListener("click", async () => {
   await navigator.clipboard.writeText(buildPrompt());
-  toast("Prompt copiado: pégalo en Claude");
+  toast("Prompt copiado: pégalo en tu chat de IA");
 });
 $("#ai-import").addEventListener("click", () => {
   const txt = $("#ai-paste").value;
+  if (!txt.trim()) return toast("Pega primero la respuesta del chat");
+  if (!$("#ai-cat").value) return toast("Crea primero una categoría");
   try { showPreview(parseWords(txt)); $("#ai-paste").value = ""; }
-  catch { toast("JSON no válido"); }
+  catch (e) { $("#ai-status").textContent = "❌ " + e.message; $("#ai-preview").innerHTML = ""; }
 });
 
 // ===== Copia de seguridad =====
