@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vocabulario de Inglés</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>📚 Vocabulario</h1>
+    <nav>
+      <button data-view="vocab" class="active">Vocabulario</button>
+      <button data-view="cards">Tarjetas</button>
+      <button data-view="game">Juego</button>
+      <button data-view="ai">IA</button>
+      <button data-view="settings">Ajustes</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- VOCABULARIO -->
+    <section id="view-vocab" class="view active">
+      <div class="panel">
+        <h2>Categorías</h2>
+        <form id="cat-form" class="row">
+          <input id="cat-name" placeholder="Nueva categoría (ej. Comida)" required />
+          <button>Añadir</button>
+        </form>
+        <ul id="cat-list" class="chips"></ul>
+      </div>
+
+      <div class="panel">
+        <h2>Palabras <span id="word-count" class="muted"></span></h2>
+        <form id="word-form" class="grid">
+          <input id="w-en" placeholder="Inglés" required />
+          <input id="w-es" placeholder="Español" required />
+          <select id="w-cat"></select>
+          <select id="w-level">
+            <option value="1">Fácil</option>
+            <option value="2">Media</option>
+            <option value="3">Difícil</option>
+          </select>
+          <input id="w-example" placeholder="Ejemplo (opcional)" class="span2" />
+          <button class="span2">Añadir palabra</button>
+        </form>
+        <details>
+          <summary>Añadir varias de golpe</summary>
+          <p class="muted">Una por línea: <code>inglés ; español</code></p>
+          <textarea id="bulk" rows="5" placeholder="apple ; manzana&#10;to run ; correr"></textarea>
+          <button id="bulk-add">Añadir a la categoría seleccionada</button>
+        </details>
+        <div class="row">
+          <select id="filter-cat"></select>
+          <input id="search" placeholder="Buscar..." />
+        </div>
+        <table>
+          <thead><tr><th>Inglés</th><th>Español</th><th>Categoría</th><th>Nivel</th><th></th></tr></thead>
+          <tbody id="word-list"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TARJETAS -->
+    <section id="view-cards" class="view">
+      <div class="panel row">
+        <label>Categoría <select id="fc-cat"></select></label>
+        <label>Mostrar
+          <select id="fc-dir">
+            <option value="en">Inglés → Español</option>
+            <option value="es">Español → Inglés</option>
+          </select>
+        </label>
+        <button id="fc-start">Empezar</button>
+      </div>
+      <div id="fc-area" class="hidden">
+        <p class="muted center" id="fc-progress"></p>
+        <div class="card-wrap">
+          <div class="card" id="fc-card">
+            <div class="face front"><span id="fc-front"></span><small>Toca para girar</small></div>
+            <div class="face back"><span id="fc-back"></span><small id="fc-example"></small></div>
+          </div>
+        </div>
+        <div class="row center">
+          <button id="fc-prev">◀</button>
+          <button id="fc-wrong" class="bad">No la sabía</button>
+          <button id="fc-right" class="good">¡La sabía!</button>
+          <button id="fc-next">▶</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- JUEGO -->
+    <section id="view-game" class="view">
+      <div class="panel grid" id="game-setup">
+        <label>Categoría <select id="g-cat"></select></label>
+        <label>Dirección
+          <select id="g-dir">
+            <option value="en">Inglés → Español</option>
+            <option value="es">Español → Inglés</option>
+            <option value="mix">Mezcla</option>
+          </select>
+        </label>
+        <label>Dificultad
+          <select id="g-diff">
+            <option value="easy">Fácil (4 opciones)</option>
+            <option value="medium">Media (escribir)</option>
+            <option value="hard">Difícil (escribir + 10 s)</option>
+          </select>
+        </label>
+        <label>Preguntas
+          <select id="g-num">
+            <option>5</option><option selected>10</option><option>20</option><option>30</option><option value="0">Todas</option>
+          </select>
+        </label>
+        <button id="g-start" class="span2">¡Jugar!</button>
+      </div>
+      <div id="game-area" class="panel hidden">
+        <div class="row spread">
+          <span id="g-progress"></span>
+          <span id="g-timer"></span>
+          <span id="g-score"></span>
+        </div>
+        <h2 class="center question" id="g-question"></h2>
+        <div id="g-options" class="options"></div>
+        <form id="g-type" class="row hidden">
+          <input id="g-answer" autocomplete="off" placeholder="Tu respuesta" />
+          <button>Comprobar</button>
+        </form>
+        <p id="g-feedback" class="center"></p>
+      </div>
+      <div id="game-result" class="panel hidden center"></div>
+      <div class="panel">
+        <h3>Mejores puntuaciones</h3>
+        <ul id="g-best"></ul>
+      </div>
+    </section>
+
+    <!-- IA -->
+    <section id="view-ai" class="view">
+      <div class="panel">
+        <h2>Generar vocabulario con IA</h2>
+        <div class="grid">
+          <label>Categoría <select id="ai-cat"></select></label>
+          <label>Cantidad <input id="ai-num" type="number" value="15" min="1" max="100" /></label>
+          <label>Nivel
+            <select id="ai-level">
+              <option value="básico (A1-A2)">Básico (A1-A2)</option>
+              <option value="intermedio (B1-B2)" selected>Intermedio (B1-B2)</option>
+              <option value="avanzado (C1-C2)">Avanzado (C1-C2)</option>
+            </select>
+          </label>
+          <label>Indicaciones extra <input id="ai-extra" placeholder="ej. phrasal verbs, vocabulario de oficina..." /></label>
+        </div>
+        <div class="row">
+          <button id="ai-gen">✨ Generar con Claude (API)</button>
+          <button id="ai-copy" class="secondary">Copiar prompt para el chat</button>
+        </div>
+        <p class="muted">Sin clave API: copia el prompt, pégalo en Claude y pega la respuesta JSON abajo.</p>
+        <textarea id="ai-paste" rows="5" placeholder='Pega aquí el JSON: [{"en":"...","es":"..."}]'></textarea>
+        <button id="ai-import" class="secondary">Importar JSON pegado</button>
+        <p id="ai-status"></p>
+        <div id="ai-preview"></div>
+      </div>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="view-settings" class="view">
+      <div class="panel">
+        <h2>Clave API de Anthropic</h2>
+        <p class="muted">Se guarda solo en este navegador (localStorage). No se sube a ningún sitio salvo a la API de Anthropic.</p>
+        <input id="api-key" type="password" placeholder="sk-ant-..." />
+        <label>Modelo <input id="api-model" /></label>
+        <button id="save-key">Guardar</button>
+      </div>
+      <div class="panel">
+        <h2>Copia de seguridad</h2>
+        <div class="row">
+          <button id="export">Exportar JSON</button>
+          <label class="button secondary">Importar JSON<input type="file" id="import" accept=".json" hidden /></label>
+          <button id="reset" class="bad">Borrar todo</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
