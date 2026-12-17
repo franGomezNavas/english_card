@@ -6,9 +6,10 @@ App web sencilla para aprender vocabulario de inglés. No necesita instalar nada
 - **Vocabulario**: crea categorías y palabras (inglés, español, nivel y ejemplo). También puedes añadir varias de golpe con `inglés ; español`.
 - **Tarjetas**: elige la categoría (o aleatorio) y la dirección (EN→ES o ES→EN). Toca la tarjeta para girarla. Las que no sabías se repiten al final.
 - **Juego** (4 tipos): Tarjeta (giras y dices si la sabías), 4 opciones, Ordenar letras (con letras trampa en difícil) y Escribir. Dificultad: fácil sin tiempo, media 20 s, difícil 10 s y palabras más falladas primero.
-- **IA**: genera vocabulario para una categoría con Claude.
-  - Con tu clave API de Anthropic (en Ajustes; solo se guarda en tu navegador).
-  - O copiando el prompt al chat de Claude y pegando aquí el JSON que te dé.
+- **IA**: genera vocabulario para una categoría.
+  - Elige proveedor en Ajustes y pega su clave: Google Gemini (gratis, aistudio.google.com), Groq (gratis, console.groq.com), OpenRouter (modelos `:free`, openrouter.ai) o Claude (de pago, console.anthropic.com). La clave solo se guarda en tu navegador.
+  - Puedes cambiar el modelo en Ajustes si el proveedor lo renombra.
+  - O copia el prompt a cualquier chat de IA y pega aquí el JSON que te dé.
 - **Copia de seguridad**: exporta e importa en JSON.
 
 ## Usarla

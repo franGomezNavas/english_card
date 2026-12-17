@@ -335,24 +335,68 @@ function renderBest() {
     `<li class="muted">Aún no hay partidas.</li>`;
 }
 
-// ===== IA (Claude) =====
-const DEFAULT_MODEL = "claude-opus-5-5";
-$("#api-key").value = localStorage.getItem("vocab-api-key") || "";
-$("#api-model").value = localStorage.getItem("vocab-api-model") || DEFAULT_MODEL;
+// ===== IA (varios proveedores) =====
+const PROVIDERS = {
+  gemini: {
+    name: "Gemini", model: "gemini-flash-latest", placeholder: "AIza...",
+    help: 'Clave gratis en <b>aistudio.google.com</b> → "Get API key". En el plan gratis Google puede usar lo que envías para mejorar sus modelos.',
+  },
+  groq: {
+    name: "Groq", model: "llama-3.3-70b-versatile", placeholder: "gsk_...",
+    help: 'Clave gratis en <b>console.groq.com</b> → "API Keys". Modelos disponibles en su web (Models).',
+  },
+  openrouter: {
+    name: "OpenRouter", model: "meta-llama/llama-3.3-70b-instruct:free", placeholder: "sk-or-...",
+    help: 'Clave gratis en <b>openrouter.ai</b> → "Keys". Usa modelos que acaben en <code>:free</code> (la lista cambia; búscalos en openrouter.ai/models).',
+  },
+  claude: {
+    name: "Claude", model: "claude-opus-5-5", placeholder: "sk-ant-...",
+    help: 'Clave en <b>console.anthropic.com</b> → "API Keys". De pago por uso.',
+  },
+};
+const AI_KEY = "vocab-ai-v1";
+const aiCfg = JSON.parse(localStorage.getItem(AI_KEY) || "null") || { provider: "gemini", keys: {}, models: {} };
+if (localStorage.getItem("vocab-api-key") && !aiCfg.keys.claude) { // migrar la clave antigua
+  aiCfg.keys.claude = localStorage.getItem("vocab-api-key");
+  aiCfg.models.claude = localStorage.getItem("vocab-api-model") || "";
+  aiCfg.provider = "claude";
+  localStorage.setItem(AI_KEY, JSON.stringify(aiCfg));
+}
+const modelOf = (p) => aiCfg.models[p] || PROVIDERS[p].model;
+
+function showProvider() {
+  const p = $("#ai-provider").value, info = PROVIDERS[p];
+  $("#ai-provider-help").innerHTML = info.help;
+  $("#api-key").value = aiCfg.keys[p] || "";
+  $("#api-key").placeholder = info.placeholder;
+  $("#api-model").value = aiCfg.models[p] || "";
+  $("#api-model").placeholder = info.model;
+}
+function updateGenLabel() {
+  const p = aiCfg.provider;
+  $("#ai-gen").textContent = `✨ Generar con ${PROVIDERS[p].name}${aiCfg.keys[p] ? "" : " (falta clave)"}`;
+}
+$("#ai-provider").value = aiCfg.provider;
+showProvider(); updateGenLabel();
+$("#ai-provider").addEventListener("change", showProvider);
 $("#save-key").addEventListener("click", () => {
-  localStorage.setItem("vocab-api-key", $("#api-key").value.trim());
-  localStorage.setItem("vocab-api-model", $("#api-model").value.trim() || DEFAULT_MODEL);
-  toast("Guardado");
+  const p = $("#ai-provider").value;
+  aiCfg.provider = p;
+  aiCfg.keys[p] = $("#api-key").value.trim();
+  aiCfg.models[p] = $("#api-model").value.trim();
+  localStorage.setItem(AI_KEY, JSON.stringify(aiCfg));
+  updateGenLabel();
+  toast(`Guardado: usarás ${PROVIDERS[p].name}`);
 });
 
-function buildPrompt() {
+function buildPrompt(forApi = false) {
   const cat = catName($("#ai-cat").value);
   const existing = db.words.filter((w) => w.categoryId === $("#ai-cat").value).map((w) => w.en);
   const extra = $("#ai-extra").value.trim();
   return `Genera ${$("#ai-num").value} palabras o expresiones de vocabulario en inglés para un hispanohablante, sobre la categoría "${cat}", nivel ${$("#ai-level").value}.${extra ? ` Indicaciones: ${extra}.` : ""}
 ${existing.length ? `No repitas estas, que ya las tengo: ${existing.join(", ")}.` : ""}
 Para cada una da: "en" (inglés; verbos con "to"), "es" (traducción al español; si hay varias, sepáralas con " / "), "level" (1 fácil, 2 media, 3 difícil) y "example" (una frase corta de ejemplo en inglés).
-Responde solo con un array JSON: [{"en":"...","es":"...","level":1,"example":"..."}]`;
+${forApi ? 'Responde solo con un objeto JSON: {"words":[{"en":"...","es":"...","level":1,"example":"..."}]}' : 'Responde solo con un array JSON: [{"en":"...","es":"...","level":1,"example":"..."}]'}`;
 }
 
 const SCHEMA = {
@@ -388,27 +432,97 @@ function showPreview(items) {
   };
 }
 
+// Saca la lista de palabras de la respuesta, venga como objeto {words}, array o texto con JSON dentro
+function parseWords(text) {
+  const clean = text.replace(/```(?:json)?/g, "").trim();
+  let data;
+  try { data = JSON.parse(clean); }
+  catch {
+    const m = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+    if (!m) throw new Error("La respuesta no traía JSON");
+    data = JSON.parse(m[0]);
+  }
+  const list = Array.isArray(data) ? data : data.words || Object.values(data).find(Array.isArray);
+  if (!Array.isArray(list)) throw new Error("No encontré la lista de palabras en la respuesta");
+  return list;
+}
+
+async function apiError(res) {
+  let msg = `${res.status} ${res.statusText}`;
+  try { const j = await res.json(); msg = j.error?.message || j.message || msg; } catch {}
+  if (res.status === 401 || res.status === 403) msg = "Clave no válida o sin permiso: " + msg;
+  if (res.status === 429) msg = "Límite gratuito alcanzado, prueba en un rato: " + msg;
+  if (res.status === 404) msg = "Modelo no encontrado, revisa el nombre en Ajustes: " + msg;
+  return new Error(msg);
+}
+
+async function generateClaude(key, model, prompt) {
+  const { default: Anthropic } = await import("https://esm.sh/@anthropic-ai/sdk");
+  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  const res = await client.messages.create({
+    model, max_tokens: 8000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
+    messages: [{ role: "user", content: prompt }],
+  });
+  if (res.stop_reason === "refusal") throw new Error("La petición fue rechazada");
+  if (res.stop_reason === "max_tokens") throw new Error("Respuesta cortada: pide menos palabras");
+  return res.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+}
+
+async function generateGemini(key, model, prompt) {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json" },
+    }),
+  });
+  if (!res.ok) throw await apiError(res);
+  const j = await res.json();
+  const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+  if (!text) throw new Error("Gemini no devolvió texto" + (j.promptFeedback?.blockReason ? ` (${j.promptFeedback.blockReason})` : ""));
+  return text;
+}
+
+async function generateOpenAICompat(url, key, model, prompt, jsonMode) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+    }),
+  });
+  if (!res.ok) throw await apiError(res);
+  const j = await res.json();
+  const text = j.choices?.[0]?.message?.content;
+  if (!text) throw new Error("La IA no devolvió texto");
+  return text;
+}
+
 $("#ai-gen").addEventListener("click", async () => {
-  const apiKey = localStorage.getItem("vocab-api-key");
-  if (!apiKey) return toast("Añade tu clave API en Ajustes (o usa «Copiar prompt»)");
+  const p = aiCfg.provider, key = aiCfg.keys[p];
+  if (!key) return toast(`Pega tu clave de ${PROVIDERS[p].name} en Ajustes (o usa «Copiar prompt»)`);
   if (!$("#ai-cat").value) return toast("Crea primero una categoría");
-  $("#ai-status").textContent = "⏳ Generando...";
+  const btn = $("#ai-gen");
+  btn.disabled = true;
+  $("#ai-preview").innerHTML = "";
+  $("#ai-status").textContent = `⏳ Generando con ${PROVIDERS[p].name}...`;
   try {
-    const { default: Anthropic } = await import("https://esm.sh/@anthropic-ai/sdk");
-    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-    const res = await client.messages.create({
-      model: localStorage.getItem("vocab-api-model") || DEFAULT_MODEL,
-      max_tokens: 8000,
-      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-      messages: [{ role: "user", content: buildPrompt() }],
-    });
-    if (res.stop_reason === "refusal") throw new Error("La petición fue rechazada");
-    if (res.stop_reason === "max_tokens") throw new Error("Respuesta cortada: pide menos palabras");
-    const text = res.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-    showPreview(JSON.parse(text).words);
+    const prompt = buildPrompt(true), model = modelOf(p);
+    let text;
+    if (p === "claude") text = await generateClaude(key, model, prompt);
+    else if (p === "gemini") text = await generateGemini(key, model, prompt);
+    else if (p === "groq") text = await generateOpenAICompat("https://api.groq.com/openai/v1/chat/completions", key, model, prompt, true);
+    else text = await generateOpenAICompat("https://openrouter.ai/api/v1/chat/completions", key, model, prompt, false);
+    showPreview(parseWords(text));
     $("#ai-status").textContent = "Revisa y guarda las que quieras:";
   } catch (err) {
     $("#ai-status").textContent = "❌ " + (err?.message || err);
+  } finally {
+    btn.disabled = false;
   }
 });
 
@@ -418,8 +532,7 @@ $("#ai-copy").addEventListener("click", async () => {
 });
 $("#ai-import").addEventListener("click", () => {
   const txt = $("#ai-paste").value;
-  const m = txt.match(/\[[\s\S]*\]/);
-  try { showPreview(JSON.parse(m ? m[0] : txt)); $("#ai-paste").value = ""; }
+  try { showPreview(parseWords(txt)); $("#ai-paste").value = ""; }
   catch { toast("JSON no válido"); }
 });
 

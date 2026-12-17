@@ -1,5 +1,5 @@
 // Cachea la app para poder usarla sin conexión.
-const CACHE = "english-cards-v2";
+const CACHE = "english-cards-v3";
 const FILES = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {

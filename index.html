@@ -191,7 +191,7 @@
           <label>Indicaciones extra <input id="ai-extra" placeholder="ej. phrasal verbs, vocabulario de oficina..." /></label>
         </div>
         <div class="row">
-          <button id="ai-gen">✨ Generar con Claude (API)</button>
+          <button id="ai-gen">✨ Generar con IA</button>
           <button id="ai-copy" class="secondary">Copiar prompt para el chat</button>
         </div>
         <p class="muted">Sin clave API: copia el prompt, pégalo en Claude y pega la respuesta JSON abajo.</p>
@@ -205,10 +205,19 @@
     <!-- AJUSTES -->
     <section id="view-settings" class="view">
       <div class="panel">
-        <h2>Clave API de Anthropic</h2>
-        <p class="muted">Se guarda solo en este navegador (localStorage). No se sube a ningún sitio salvo a la API de Anthropic.</p>
-        <input id="api-key" type="password" placeholder="sk-ant-..." />
-        <label>Modelo <input id="api-model" /></label>
+        <h2>Proveedor de IA</h2>
+        <p class="muted">Elige qué IA usar para generar vocabulario y pega su clave. Las claves se guardan solo en este navegador (localStorage) y solo se envían al proveedor elegido.</p>
+        <label>Proveedor
+          <select id="ai-provider">
+            <option value="gemini">Google Gemini (gratis)</option>
+            <option value="groq">Groq (gratis)</option>
+            <option value="openrouter">OpenRouter (modelos gratis)</option>
+            <option value="claude">Claude (Anthropic, de pago)</option>
+          </select>
+        </label>
+        <p class="muted" id="ai-provider-help"></p>
+        <label>Clave API <input id="api-key" type="password" autocomplete="off" /></label>
+        <label>Modelo <input id="api-model" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
         <button id="save-key">Guardar</button>
       </div>
       <div class="panel">
